@@ -264,6 +264,7 @@ const registrar = async (req, res) => {
       troca.valorNovo = valorNovo
       troca.diferenca = diferenca
       troca.formaPagamentoDiferenca = diferenca !== 0 ? formaPagamentoDiferenca : null
+      if (formaPagamentoDiferenca === 'colaborador' && diferenca > 0) troca.colaborador = colaboradorId
       await troca.save({ session })
 
       // Efeitos da forma de pagamento da diferença sobre fiado/folha do colaborador

@@ -23,6 +23,10 @@ const trocaSchema = new mongoose.Schema({
   valorNovo: { type: Number, required: true },
   diferenca: { type: Number, required: true }, // valorNovo - valorDevolvido. Positivo = cliente paga, negativo = loja devolve.
   formaPagamentoDiferenca: { type: String, default: null }, // só quando diferenca > 0
+  // Guardado aqui (não só dentro da Retirada) pra sobreviver mesmo se a criação da
+  // Retirada falhar — sem isso, se a retirada some, não tem como saber de quem era
+  // a conta pra reconciliar depois.
+  colaborador: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   caixa: { type: mongoose.Schema.Types.ObjectId, ref: 'Caixa', required: true },
   vendedor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   registradaPor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },

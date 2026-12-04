@@ -120,6 +120,33 @@ app.get('/api/backup', require('./middleware/auth.middleware').protect, require(
   }
 })
 
+// GET /api/cron/reconciliar-retiradas — chamado automaticamente todo dia pelo Vercel
+// Cron (vercel.json). Não usa o login de usuário (protect/authorize) porque quem chama
+// não é uma pessoa logada — autentica pelo header que o próprio Vercel envia quando a
+// env var CRON_SECRET está configurada. Varre o mês atual E o anterior (cobre o caso de
+// uma venda dos últimos dias do mês só ser reconciliada já virado o mês seguinte).
+app.get('/api/cron/reconciliar-retiradas', async (req, res) => {
+  const secret = process.env.CRON_SECRET
+  if (!secret) {
+    logger.error('CRON_SECRET não definido — reconciliação automática não pode ser autenticada.')
+    return res.status(500).json({ mensagem: 'CRON_SECRET não configurado' })
+  }
+  if (req.headers.authorization !== `Bearer ${secret}`) {
+    return res.status(401).json({ mensagem: 'Não autorizado' })
+  }
+  try {
+    const { reconciliarMes } = require('./services/retiradaReconciliacao.service')
+    const { mesAtualBRT } = require('./utils/brt')
+    const mesAtual = mesAtualBRT()
+    const mesAnterior = mesAtual % 100 === 1 ? (Math.floor(mesAtual / 100) - 1) * 100 + 12 : mesAtual - 1
+    const [atual, anterior] = await Promise.all([reconciliarMes(mesAtual), reconciliarMes(mesAnterior)])
+    res.json({ atual, anterior })
+  } catch (error) {
+    logger.error('Erro na reconciliação automática de retiradas:', error)
+    res.status(500).json({ mensagem: 'Erro na reconciliação automática' })
+  }
+})
+
 app.use((req, res) => {
   res.status(404).json({ mensagem: 'Rota não encontrada' })
 })

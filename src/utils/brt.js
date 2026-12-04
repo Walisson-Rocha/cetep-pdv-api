@@ -26,9 +26,17 @@ function getIntervaloOntem() {
   }
 }
 
-function getIntervaloMes() {
-  const brt = agoraBRT()
-  const y = brt.getUTCFullYear(), m = brt.getUTCMonth()
+// Sem argumento, usa o mês atual (BRT). Com `mes` (YYYYMM), devolve o intervalo
+// daquele mês específico — usado pra reconciliar meses passados, não só "hoje".
+function getIntervaloMes(mes) {
+  let y, m
+  if (mes) {
+    y = Math.floor(mes / 100)
+    m = (mes % 100) - 1
+  } else {
+    const brt = agoraBRT()
+    y = brt.getUTCFullYear(); m = brt.getUTCMonth()
+  }
   return {
     inicio: new Date(Date.UTC(y, m, 1, 3, 0, 0, 0)),
     fim:    new Date(Date.UTC(y, m + 1, 1, 2, 59, 59, 999)),

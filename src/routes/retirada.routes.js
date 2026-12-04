@@ -9,6 +9,7 @@ const User = require('../models/User')
 const Log = require('../models/Log')
 const { protect, authorize } = require('../middleware/auth.middleware')
 const { mesAtualBRT } = require('../utils/brt')
+const { reconciliarMes } = require('../services/retiradaReconciliacao.service')
 
 router.use(protect)
 
@@ -111,6 +112,28 @@ router.get('/folha', async (req, res) => {
   } catch (error) {
     logger.error('Erro ao gerar folha:', error)
     res.status(500).json({ mensagem: 'Erro ao gerar folha' })
+  }
+})
+
+// POST /retiradas/reconciliar?mes=202612 — verifica e corrige na hora qualquer
+// venda/troca de colaborador sem Retirada correspondente (mesmo gap que a rotina
+// automática diária cobre — aqui é pra conferir sob demanda, sem esperar a virada do dia).
+router.post('/reconciliar', async (req, res) => {
+  try {
+    const mes = req.query.mes ? parseInt(req.query.mes) : mesAtualBRT()
+    const resultado = await reconciliarMes(mes)
+    if (resultado.qtdCorrigidas > 0) {
+      await Log.create({
+        usuario: req.user._id,
+        nomeUsuario: req.user.nome,
+        acao: 'folha_reconciliada',
+        detalhes: `Reconciliação manual mes=${mes}: ${resultado.qtdCorrigidas} retirada(s) recriada(s), R$${resultado.totalCorrigido.toFixed(2)}`,
+      })
+    }
+    res.json(resultado)
+  } catch (error) {
+    logger.error('Erro ao reconciliar retiradas:', error)
+    res.status(500).json({ mensagem: 'Erro ao reconciliar retiradas' })
   }
 })
 
