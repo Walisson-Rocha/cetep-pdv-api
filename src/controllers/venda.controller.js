@@ -256,8 +256,16 @@ const registrar = async (req, res) => {
           // Isso NUNCA deveria acontecer (formaPagamento=colaborador sem id), mas já
           // aconteceu silenciosamente em producão (vendas sem retirada correspondente,
           // descoberto só em auditoria manual semanas depois). Loga alto o suficiente
-          // pra aparecer sozinho se se repetir, em vez de precisar caçar no banco.
+          // pra aparecer sozinho se se repetir, em vez de precisar caçar no banco. Grava
+          // no Log (fora da session, sobrevive mesmo se a venda inteira abortar depois)
+          // porque o console do Vercel some rápido e não dá pra investigar retroativamente.
           logger.warn(`ALERTA retirada: venda #${venda.numero} com formaPagamento=colaborador mas colaboradorId ausente/falsy (valor recebido: ${JSON.stringify(colaboradorId)}) — Retirada NÃO foi criada. usuario=${req.user?.nome} vendedorId=${vendedorId}`)
+          Log.create({
+            usuario: req.user._id, nomeUsuario: req.user.nome,
+            acao: 'retirada_colaborador_alerta',
+            detalhes: `Venda #${venda.numero}: formaPagamento=colaborador sem colaboradorId (vendedorId=${vendedorId}) — Retirada não criada`,
+            referencia: venda._id,
+          }).catch(e => logger.error('Falha ao gravar Log de alerta retirada:', e))
         } else {
           const mes = mesAtualBRT()
           try {
@@ -280,7 +288,14 @@ const registrar = async (req, res) => {
           } catch (errRetirada) {
             // Se isso falhar, a transação inteira aborta (venda incluída) -- mas loga
             // antes de propagar, pra saber exatamente o que quebrou se acontecer de novo.
+            // Log fora da session de propósito: se não sobrevivesse ao abort, a gente
+            // perderia justamente o registro do erro que queria investigar.
             logger.error(`Falha ao criar Retirada da venda #${venda.numero} (colaborador=${colaboradorId}): ${errRetirada.message}`)
+            Log.create({
+              usuario: req.user._id, nomeUsuario: req.user.nome,
+              acao: 'retirada_colaborador_falha',
+              detalhes: `Venda #${venda.numero} (colaborador=${colaboradorId}, total=${total}): ${errRetirada.message}`,
+            }).catch(e => logger.error('Falha ao gravar Log de falha retirada:', e))
             throw errRetirada
           }
         }
@@ -300,6 +315,25 @@ const registrar = async (req, res) => {
         .populate('colaborador', 'nome')
         .populate('vendedor', 'nome')
     })
+    // Confere FORA da transação, sem session, que a Retirada realmente existe depois
+    // do commit. Pela lógica a transação é atômica (ou cria os dois documentos juntos,
+    // ou nenhum) — mas é exatamente esse "deveria ser impossível" que já aconteceu
+    // dezenas de vezes em produção sem explicação. Se essa checagem algum dia disparar, é a
+    // prova forense que faltava: a causa é mesmo um bug de atomicidade (ou do driver/
+    // replica set), não algo externo criando a venda depois.
+    if (formaPagamento === 'colaborador' && colaboradorId) {
+      Retirada.findOne({ vendaOrigem: vendaPopulada._id }).then(r => {
+        if (!r) {
+          logger.error(`SANITY CHECK FALHOU: venda #${numero} commitou com colaborador=${colaboradorId} mas Retirada não existe imediatamente após commit`)
+          Log.create({
+            usuario: req.user._id, nomeUsuario: req.user.nome,
+            acao: 'retirada_colaborador_sanity_falhou',
+            detalhes: `Venda #${numero} (colaborador=${colaboradorId}, total=${total}): transação reportou sucesso mas Retirada não encontrada logo após commit`,
+            referencia: vendaPopulada._id,
+          }).catch(e => logger.error('Falha ao gravar Log de sanity check:', e))
+        }
+      }).catch(e => logger.error('Erro ao checar Retirada pós-commit:', e))
+    }
     socket.emit('venda:nova', {
       numero, total, formaPagamento,
       vendedor: req.user.nome,

@@ -13,7 +13,8 @@ const logSchema = new mongoose.Schema({
       'caixa_aberto', 'caixa_fechado', 'sangria',
       'cliente_criado', 'cliente_editado',
       'despesa_criada', 'usuario_criado', 'usuario_editado', 'usuario_desativado', 'usuario_excluido_permanente',
-      'retirada_criada', 'permissoes_atualizadas', 'troca_realizada', 'categoria_migrada'
+      'retirada_criada', 'permissoes_atualizadas', 'troca_realizada', 'categoria_migrada',
+      'folha_reconciliada', 'retirada_colaborador_alerta', 'retirada_colaborador_falha', 'retirada_colaborador_sanity_falhou'
     ],
     required: true
   },

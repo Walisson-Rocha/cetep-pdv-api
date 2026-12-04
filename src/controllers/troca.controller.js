@@ -335,6 +335,21 @@ const registrar = async (req, res) => {
         .populate('registradaPor', 'nome')
         .populate('vendaOrigem', 'numero')
     })
+    // Mesma checagem forense do registrar() de venda: confirma fora da transação que
+    // a Retirada da diferença realmente existe depois do commit.
+    if (formaPagamentoDiferenca === 'colaborador' && diferenca > 0 && colaboradorId) {
+      Retirada.findOne({ observacao: { $regex: `^Troca #${numero}(\\s|$)` } }).then(r => {
+        if (!r) {
+          logger.error(`SANITY CHECK FALHOU: troca #${numero} commitou com colaborador=${colaboradorId} mas Retirada não existe imediatamente após commit`)
+          Log.create({
+            usuario: req.user._id, nomeUsuario: req.user.nome,
+            acao: 'retirada_colaborador_sanity_falhou',
+            detalhes: `Troca #${numero} (colaborador=${colaboradorId}, diferenca=${diferenca}): transação reportou sucesso mas Retirada não encontrada logo após commit`,
+            referencia: trocaPopulada._id,
+          }).catch(e => logger.error('Falha ao gravar Log de sanity check:', e))
+        }
+      }).catch(e => logger.error('Erro ao checar Retirada pós-commit (troca):', e))
+    }
     socket.emit('troca:nova', { numero, diferenca })
     res.status(201).json({ troca: trocaPopulada, mensagem: 'Troca registrada com sucesso' })
   } catch (error) {
