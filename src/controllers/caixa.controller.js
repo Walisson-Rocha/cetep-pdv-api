@@ -72,6 +72,24 @@ const registrarSangria = async (req, res) => {
     }
     const caixa = await Caixa.findOne({ status: 'aberto' })
     if (!caixa) return res.status(400).json({ mensagem: 'Não há caixa aberto para registrar sangria' })
+
+    // Clique duplo/duplo toque no botão (comum em tela de PDV) já causou sangria
+    // duplicada em produção -- duas entradas idênticas a ~100ms de diferença. O
+    // guard no frontend (desabilitar o botão) resolve o caso comum, mas aqui é
+    // defesa extra: recusa um segundo POST com valor+motivo+usuário iguais chegando
+    // a poucos segundos do anterior, mesmo vindo de uma aba/retry diferente.
+    const agora = Date.now()
+    const duplicada = caixa.sangrias.find(s =>
+      s.valor === valor &&
+      s.motivo === motivo &&
+      s.registradoPor.toString() === req.user._id.toString() &&
+      (agora - new Date(s.em).getTime()) < 10_000
+    )
+    if (duplicada) {
+      logger.warn(`Sangria duplicada bloqueada: caixa ${caixa._id}, valor=${valor}, motivo="${motivo}", usuario=${req.user.nome}`)
+      return res.status(409).json({ mensagem: 'Essa sangria já foi registrada há poucos segundos — evite registrar duas vezes.' })
+    }
+
     caixa.sangrias.push({ valor, motivo, registradoPor: req.user._id })
     await caixa.save()
     await Log.create({
